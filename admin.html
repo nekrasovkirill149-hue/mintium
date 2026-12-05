@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Орбита: админка</title>
+<style>
+body{margin:0;padding:16px;background:#0e1420;color:#e8edf7;font:15px/1.45 system-ui,sans-serif;max-width:900px;margin-inline:auto}
+input,button{font:inherit;padding:9px 12px;border-radius:8px;border:1px solid #2a3752;background:#182136;color:inherit}
+button{cursor:pointer}
+.card{background:#182136;border:1px solid #2a3752;border-radius:10px;padding:10px 12px;margin:8px 0;overflow-wrap:anywhere}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.dim{color:#8d9bb9;font-size:13px}
+.on{border-color:#ffc247}
+#msg{color:#ff6b7a}
+[hidden]{display:none!important}
+</style></head><body>
+<h1>Админка</h1>
+<p><a href="./" style="color:#ffc247">← В игру</a></p>
+<p id="msg"></p>
+<div id="main" hidden>
+  <h2>Игроки</h2><div id="players"></div>
+  <h2 id="title">Все действия</h2><div id="logs"></div>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+let who = null;
+const initData = sessionStorage.getItem('orbit-tma') || '';
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
+const time = ts => new Date(ts).toLocaleString('ru-RU');
+async function api(path, body){
+  const r = await fetch(path, {method: body ? 'POST' : 'GET', headers:{authorization:'tma ' + initData}, body: body && JSON.stringify(body)});
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || 'Ошибка ' + r.status);
+  return data;
+}
+async function load(){
+  try {
+    const d = await api('/api/admin' + (who ? '?player=' + encodeURIComponent(who) : ''));
+    $('msg').textContent = ''; $('main').hidden = false;
+    const open = new Set([...document.querySelectorAll('details[open]')].map(x => x.dataset.id));
+    $('players').replaceChildren(...d.players.map(p => {
+      const c = el('div', undefined, 'card' + (who === p.id ? ' on' : ''));
+      c.append(el('b', p.name), el('div', `Баланс: ${p.coins.toLocaleString('ru-RU')} · был ${time(p.seen)}${p.grant_coins ? ' · ждёт начисления: ' + p.grant_coins : ''}`, 'dim'));
+      const items = JSON.parse(p.items || '[]'), det = el('details'); det.dataset.id = p.id; det.open = open.has(p.id);
+      det.append(el('summary', `Инвентарь (${items.length})`), el('div', items.join(', ') || 'пусто', 'dim'));
+      const row = el('div', undefined, 'row'), show = el('button', who === p.id ? 'Показать всех' : 'Только его действия'), give = el('button', 'Монеты ±');
+      show.onclick = () => { who = who === p.id ? null : p.id; $('title').textContent = who ? 'Действия: ' + p.name : 'Все действия'; load(); };
+      give.onclick = async () => {
+        const amount = Number(prompt(`Сколько монет дать (${p.name})? С минусом, чтобы забрать.`));
+        if (!amount) return;
+        try { await api('/api/admin/grant', {player:p.id, amount}); load(); } catch(e) { $('msg').textContent = e.message; }
+      };
+      row.append(show, give); c.append(det, row);
+      return c;
+    }));
+    if (!d.players.length) $('players').append(el('p', 'Пока никто не заходил из Telegram.', 'dim'));
+    $('logs').replaceChildren(...d.logs.map(l => {
+      const c = el('div', undefined, 'card');
+      c.append(el('div', `${time(l.ts)} · ${l.name || l.player} · ${l.type}`, 'dim'), el('div', l.text));
+      return c;
+    }));
+  } catch(e) { $('msg').textContent = e.message; }
+}
+load(); setInterval(load, 10000);
+</script>
+</body></html>
